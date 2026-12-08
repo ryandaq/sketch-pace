@@ -103,6 +103,63 @@ assert(Math.abs(complete.score-reversed.score)<1e-7,"box score must ignore edge 
 assert(qa.gradeBox(edges.slice(0,4).map(x=>x.points),edges).score<55,"missing edges lower score");
 assert(qa.gradeBox([...edges.map(x=>x.points),edges[0].points],edges).score<complete.score,"extra edge lowers score");
 
+// Repeat controls keep the ellipse identical across successive targets and sessions.
+const ellipseRepeat=state.prefs.repeat.ellipse;
+assert.deepEqual([ellipseRepeat.position,ellipseRepeat.size,ellipseRepeat.angle],[true,true,true]);
+assert.equal(element("ellipseWeight0").disabled,true,"fixed ellipse size disables random size frequency");
+for(const [w,h] of [[900,520],[390,520]]){
+  const first=qa.makeTarget("ellipse",w,h);
+  for(let i=0;i<20;i++){
+    const next=qa.makeTarget("ellipse",w,h);
+    assert.deepEqual([next.cx,next.cy,next.rx,next.ry,next.angle],[first.cx,first.cy,first.rx,first.ry,first.angle]);
+    assert.equal(next.cx,w/2);assert.equal(next.cy,h/2);
+    assert.equal(next.rx,Math.min(w,h)*ellipseRepeat.width/200);
+    assert.equal(next.ry,Math.min(w,h)*ellipseRepeat.height/200);
+  }
+}
+ellipseRepeat.position=false;
+const moved=Array.from({length:12},()=>qa.makeTarget("ellipse",900,520));
+assert(new Set(moved.map(t=>t.cx.toFixed(2))).size>1,"position can vary independently");
+assert(moved.every(t=>t.rx===moved[0].rx&&t.ry===moved[0].ry&&t.angle===moved[0].angle));
+ellipseRepeat.position=true;
+ellipseRepeat.size=false;
+const varied=Array.from({length:12},()=>qa.makeTarget("ellipse",900,520));
+assert(varied.every(t=>t.cx===450&&t.cy===260),"center can stay fixed while size varies");
+assert(new Set(varied.map(t=>t.rx.toFixed(2))).size>1);
+ellipseRepeat.size=true;
+
+// A fixed line length is exact even when its angle varies. Through-dot lines share it.
+const lineRepeat=state.prefs.repeat.line;
+Object.assign(lineRepeat,{position:true,size:true,angle:true,length:48,degrees:35});
+for(const type of ["line","through"]){
+  const first=qa.makeTarget(type,900,520);
+  for(let i=0;i<20;i++){
+    const next=qa.makeTarget(type,900,520);
+    assert.deepEqual([next.a,next.b],[first.a,first.b]);
+    assert(Math.abs(Math.hypot(next.a.x-next.b.x,next.a.y-next.b.y)-520*.48)<1e-7);
+  }
+}
+lineRepeat.position=false;lineRepeat.angle=false;
+const randomLines=Array.from({length:15},()=>qa.makeTarget("line",900,520));
+assert(randomLines.every(t=>Math.abs(Math.hypot(t.a.x-t.b.x,t.a.y-t.b.y)-520*.48)<1e-7));
+assert(new Set(randomLines.map(t=>t.a.x.toFixed(2))).size>1);
+Object.assign(lineRepeat,{position:false,size:false,angle:false,length:45,degrees:0});
+
+state.prefs.enabled={line:false,through:false,ellipse:true,arc:false,box:false};
+element("practiceButton").click();
+const repeated=state.target;
+completeCurrent();
+assert.equal(state.target.type,"ellipse");
+assert.deepEqual([state.target.cx,state.target.cy,state.target.rx,state.target.ry,state.target.angle],[repeated.cx,repeated.cy,repeated.rx,repeated.ry,repeated.angle]);
+element("practiceButton").click();
+state.prefs.enabled={line:true,through:true,ellipse:true,arc:true,box:true};
+listeners["ellipseFixedSize:change"]({target:{checked:false}});
+assert.equal(state.prefs.repeat.ellipse.size,false);
+assert.equal(element("ellipseWeight0").disabled,false);
+assert.equal(JSON.parse(storage.get("sketch-pace-v5")).preferences.repeat.ellipse.size,false);
+listeners["ellipseFixedSize:change"]({target:{checked:true}});
+assert.equal(element("ellipseWeight0").disabled,true);
+
 // Frequency values are independent 0–5 weights, and at least one size stays on.
 listeners["lineWeight0:input"]({target:{value:"0"}});
 listeners["lineWeight1:input"]({target:{value:"0"}});
@@ -118,7 +175,7 @@ element("practiceButton").click();
 assert.equal(state.mode,"practice");
 for(let i=0;i<18;i++){completeCurrent();assert.equal(state.mode,"practice");assert.equal(state.completed,i+1);}
 assert.equal(element("previousResult").hidden,false);
-assert.equal(state.stats.line.count+state.stats.through.count+state.stats.ellipse.count+state.stats.arc.count+state.stats.box.count,18);
+assert.equal(state.stats.line.count+state.stats.through.count+state.stats.ellipse.count+state.stats.arc.count+state.stats.box.count,19);
 assert(storage.has("sketch-pace-v5"));
 
 // Box strokes accumulate without scoring until explicit submission.
@@ -184,6 +241,16 @@ assert.equal(state.tests[0].count,6);
 assert(state.tests[0].score>85);
 assert.equal(element("canvasOverlay").hidden,false);
 
+// Custom repeat dimensions and tilt survive a reload without changing saved scores.
+listeners["ellipseWidth:input"]({target:{value:"55"}});
+listeners["ellipseHeight:input"]({target:{value:"28"}});
+listeners["ellipseDegrees:input"]({target:{value:"25"}});
+const savedCount=state.stats.ellipse.count;
+vm.runInNewContext(appSource,sandbox,{filename:"app.js"});
+const restored=sandbox.window.SketchPaceDebug.state;
+assert.deepEqual([restored.prefs.repeat.ellipse.width,restored.prefs.repeat.ellipse.height,restored.prefs.repeat.ellipse.degrees],[55,28,25]);
+assert.equal(restored.stats.ellipse.count,savedCount);
+
 // Loading an older version-5 save preserves progress and adds arc defaults.
 storage.set("sketch-pace-v5",JSON.stringify({version:5,preferences:{enabled:{line:true,through:false,ellipse:false,box:false},guide:{line:false,through:true,ellipse:true,box:true},weights:{line:[1,2,3],ellipse:[2,4,2]},testLength:12,inputMode:"auto"},practice:{line:{count:3,score:240,time:18}},tests:[{date:"2026-10-01T00:00:00.000Z",score:80,time:45,count:6,types:["line"]}]}));
 vm.runInNewContext(appSource,sandbox,{filename:"app.js"});
@@ -192,4 +259,5 @@ assert.equal(migrated.stats.line.count,3);
 assert.equal(migrated.tests.length,1);
 assert.equal(migrated.prefs.enabled.arc,true);
 assert.deepEqual(Array.from(migrated.prefs.weights.arc),[3,3]);
+assert.deepEqual([migrated.prefs.repeat.ellipse.position,migrated.prefs.repeat.ellipse.size,migrated.prefs.repeat.ellipse.angle],[true,true,true]);
 console.log("Sketch Pace v5 scoring and session checks passed.");

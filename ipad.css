@@ -32,7 +32,8 @@
   input[type=text],input[type=search],select,textarea{font-size:16px!important}
   input[type=checkbox],.guide-switch input[type=checkbox]{width:18px;height:18px}
   .guide-switch,.type-heading label,.mix-options label{font-size:13px}
-  .mix-options input[type=range]{min-height:30px}
+  .mix-options input[type=range],.repeat-sliders input[type=range]{min-height:30px}
+  .repeat-toggles label,.repeat-sliders label{font-size:13px}
   .lab-view{padding:18px max(20px,env(safe-area-inset-right)) max(32px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left))}
   .lab-hero{padding:4px 0 14px;gap:12px;align-items:center}
   .lab-hero h1{font-size:27px;margin:4px 0}
